@@ -192,7 +192,7 @@ export default function ReportsPage() {
   );
 
   const programTypesFiltered = useMemo(() => {
-    if (!filterProgramIdNum) return supportTypes;
+    if (!filterProgramIdNum) return [];
     return supportTypes.filter((t) => t.program_id === filterProgramIdNum);
   }, [supportTypes, filterProgramIdNum]);
 
@@ -459,12 +459,15 @@ export default function ReportsPage() {
               <select
                 className="input"
                 value={filters.support_type_id}
+                disabled={!filterProgramIdNum}
                 onChange={(e) => {
                   setFilters((f) => ({ ...f, support_type_id: e.target.value }));
                   setPage(1);
                 }}
               >
-                <option value="">Todos</option>
+                <option value="">
+                  {filterProgramIdNum ? 'Todos' : 'Selecciona un programa'}
+                </option>
                 {programTypesFiltered.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}

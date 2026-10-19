@@ -108,7 +108,7 @@ export default function SupportsPage() {
   });
 
   const typesForApoyoFilter = useMemo(() => {
-    if (!filterProgramId) return types;
+    if (!filterProgramId) return [];
     const pid = Number(filterProgramId);
     return types.filter((t) => (t.program_id ?? null) === pid);
   }, [types, filterProgramId]);
@@ -377,9 +377,12 @@ export default function SupportsPage() {
             <select
               className="input"
               value={filterTypeId}
+              disabled={!filterProgramId}
               onChange={(e) => setFilterTypeId(e.target.value)}
             >
-              <option value="">Todos los apoyos</option>
+              <option value="">
+                {filterProgramId ? 'Todos los apoyos' : 'Selecciona un programa'}
+              </option>
               {typesForApoyoFilter.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}

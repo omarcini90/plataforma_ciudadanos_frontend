@@ -711,7 +711,7 @@ export default function MapPage() {
     : null;
 
   const programTypesFiltered = useMemo(() => {
-    if (!filterProgramIdNum) return supportTypes;
+    if (!filterProgramIdNum) return [];
     return supportTypes.filter((t) => t.program_id === filterProgramIdNum);
   }, [supportTypes, filterProgramIdNum]);
 
@@ -1376,13 +1376,13 @@ export default function MapPage() {
                   <select
                     className="input"
                     value={mapFilters.support_type_id}
-                    disabled={!programTypesFiltered.length}
+                    disabled={!filterProgramIdNum}
                     onChange={(e) =>
                       setMapFilters((f) => ({ ...f, support_type_id: e.target.value }))
                     }
                   >
                     <option value="">
-                      {filterProgramIdNum ? 'Todos en el programa' : 'Todos los tipos'}
+                      {filterProgramIdNum ? 'Todos en el programa' : 'Selecciona un programa'}
                     </option>
                     {programTypesFiltered.map((t) => (
                       <option key={t.id} value={t.id}>
