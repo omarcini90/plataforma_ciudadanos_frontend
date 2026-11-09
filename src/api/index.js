@@ -187,6 +187,8 @@ export const reportsApi = {
     const response = await api.get('/reports/citizens/export', {
       params,
       responseType: 'blob',
+      // Exportes completos pueden superar el timeout global de 30s.
+      timeout: 300000,
     });
     const disposition = response.headers?.['content-disposition'] || '';
     const match = /filename="?([^"]+)"?/i.exec(disposition);
