@@ -1,12 +1,22 @@
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { IconPencil, IconTrash } from '@tabler/icons-react';
+import { IconExternalLink, IconPencil, IconTrash } from '@tabler/icons-react';
 import { citizensApi, supportsApi } from '../../api/index.js';
 import { useAuth } from '../../hooks/useAuth.jsx';
+import {
+  documentPublicUrl,
+  isImageDocument,
+  isPdfDocument,
+} from '../../utils/uploads.js';
 
-function SupportModal({ open, title, onClose, children }) {
+const INE_LABELS = {
+  INE_FRONT: 'Frente',
+  INE_BACK: 'Reverso',
+};
+
+function SupportModal({ open, title, onClose, children, wide = false }) {
   if (!open) return null;
   return (
     <div
@@ -16,7 +26,9 @@ function SupportModal({ open, title, onClose, children }) {
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-xl shadow-xl max-w-xl w-full max-h-[90vh] overflow-y-auto"
+        className={`bg-white rounded-xl shadow-xl w-full max-h-[90vh] overflow-y-auto ${
+          wide ? 'max-w-4xl' : 'max-w-xl'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
@@ -26,6 +38,78 @@ function SupportModal({ open, title, onClose, children }) {
           </button>
         </div>
         <div className="p-4">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function pickLatestByType(documents, docType) {
+  const list = (documents || []).filter((d) => d.doc_type === docType);
+  if (!list.length) return null;
+  return [...list].sort((a, b) => {
+    const ta = a.created_at ? new Date(a.created_at).getTime() : 0;
+    const tb = b.created_at ? new Date(b.created_at).getTime() : 0;
+    return tb - ta || (b.id || 0) - (a.id || 0);
+  })[0];
+}
+
+function IneDocumentCard({ label, doc, onPreview }) {
+  if (!doc) {
+    return (
+      <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-4">
+        <p className="text-sm font-medium text-slate-700">{label}</p>
+        <p className="text-xs text-slate-500 mt-1">Sin documento</p>
+      </div>
+    );
+  }
+
+  const url = documentPublicUrl(doc.file_path);
+  const isPdf = isPdfDocument(doc);
+  const isImage = isImageDocument(doc);
+
+  return (
+    <div className="rounded-lg border border-slate-200 overflow-hidden bg-white">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-100 bg-slate-50">
+        <div>
+          <p className="text-sm font-medium text-slate-800">{label}</p>
+          <p className="text-xs text-slate-500 truncate max-w-[14rem]">
+            {doc.original_name || 'Documento'}
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {url && (
+            <>
+              <button type="button" className="btn-secondary text-xs px-2 py-1" onClick={() => onPreview(doc)}>
+                Ver
+              </button>
+              <a
+                href={url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-xs text-brand-700 hover:underline"
+                title="Abrir en pestaña nueva"
+              >
+                <IconExternalLink size={14} stroke={1.75} aria-hidden />
+                Abrir
+              </a>
+            </>
+          )}
+        </div>
+      </div>
+      <div className="bg-slate-100 min-h-40 flex items-center justify-center">
+        {!url ? (
+          <p className="text-xs text-slate-500 p-3">No se pudo resolver la URL del archivo</p>
+        ) : isImage ? (
+          <button type="button" className="w-full" onClick={() => onPreview(doc)} title="Ampliar">
+            <img src={url} alt={label} className="max-h-52 w-full object-contain bg-white" />
+          </button>
+        ) : isPdf ? (
+          <iframe title={label} src={url} className="w-full h-52 bg-white" />
+        ) : (
+          <a href={url} target="_blank" rel="noreferrer" className="text-sm text-brand-700 hover:underline p-4">
+            Descargar archivo
+          </a>
+        )}
       </div>
     </div>
   );
@@ -61,6 +145,7 @@ export default function CitizenDetailPage() {
     description: '',
     notes: '',
   });
+  const [previewDoc, setPreviewDoc] = useState(null);
 
   const filteredTypes = supportTypes.filter(
     (t) => !supportForm.program_id || String(t.program_id ?? '') === supportForm.program_id,
@@ -140,6 +225,16 @@ export default function CitizenDetailPage() {
   const programById = new Map((programs || []).map((p) => [p.id, p]));
   const typeById = new Map((supportTypes || []).map((t) => [t.id, t]));
 
+  const ineFront = useMemo(
+    () => pickLatestByType(citizen?.documents, 'INE_FRONT'),
+    [citizen?.documents],
+  );
+  const ineBack = useMemo(
+    () => pickLatestByType(citizen?.documents, 'INE_BACK'),
+    [citizen?.documents],
+  );
+  const previewUrl = previewDoc ? documentPublicUrl(previewDoc.file_path) : null;
+
   if (isLoading) return <p className="text-slate-500">Cargando…</p>;
   if (!citizen) return <p>Sin datos</p>;
 
@@ -191,6 +286,27 @@ export default function CitizenDetailPage() {
           )}
         </div>
       </div>
+
+      <section className="card">
+        <div className="mb-3">
+          <h3 className="font-semibold">Documentos INE</h3>
+          <p className="text-xs text-slate-500">
+            Frente y reverso registrados para este ciudadano.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <IneDocumentCard
+            label={INE_LABELS.INE_FRONT}
+            doc={ineFront}
+            onPreview={setPreviewDoc}
+          />
+          <IneDocumentCard
+            label={INE_LABELS.INE_BACK}
+            doc={ineBack}
+            onPreview={setPreviewDoc}
+          />
+        </div>
+      </section>
 
       <section className="card">
         <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
@@ -277,6 +393,44 @@ export default function CitizenDetailPage() {
           </table>
         </div>
       </section>
+
+      <SupportModal
+        open={Boolean(previewDoc)}
+        title={`INE · ${INE_LABELS[previewDoc?.doc_type] || 'Documento'}`}
+        wide
+        onClose={() => setPreviewDoc(null)}
+      >
+        {previewUrl ? (
+          <div className="space-y-3">
+            <div className="flex justify-end">
+              <a
+                href={previewUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-sm text-brand-700 hover:underline"
+              >
+                <IconExternalLink size={16} stroke={1.75} aria-hidden />
+                Abrir en pestaña nueva
+              </a>
+            </div>
+            {isImageDocument(previewDoc) ? (
+              <img
+                src={previewUrl}
+                alt={INE_LABELS[previewDoc?.doc_type] || 'INE'}
+                className="w-full max-h-[70vh] object-contain bg-slate-50 rounded-md"
+              />
+            ) : (
+              <iframe
+                title="Vista INE"
+                src={previewUrl}
+                className="w-full h-[70vh] rounded-md border border-slate-200 bg-white"
+              />
+            )}
+          </div>
+        ) : (
+          <p className="text-sm text-slate-500">No se pudo abrir el documento.</p>
+        )}
+      </SupportModal>
 
       <SupportModal
         open={supportModalOpen}
