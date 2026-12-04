@@ -1,6 +1,13 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { IconExternalLink, IconId } from '@tabler/icons-react';
 import { citizensApi, servicesApi, supportsApi } from '../api/index.js';
+import SlidePanel from './SlidePanel.jsx';
+import {
+  documentPublicUrl,
+  isImageDocument,
+  isPdfDocument,
+} from '../utils/uploads.js';
 
 const SERVICE_STATUS_BADGE = {
   PENDIENTE: 'bg-accent-100 text-accent-800',
@@ -8,6 +15,21 @@ const SERVICE_STATUS_BADGE = {
   ATENDIDO: 'bg-emerald-100 text-emerald-800',
   RECHAZADO: 'bg-brand-100 text-brand-800',
 };
+
+const INE_LABELS = {
+  INE_FRONT: 'Frente',
+  INE_BACK: 'Reverso',
+};
+
+function pickLatestByType(documents, docType) {
+  const list = (documents || []).filter((d) => d.doc_type === docType);
+  if (!list.length) return null;
+  return [...list].sort((a, b) => {
+    const ta = a.created_at ? new Date(a.created_at).getTime() : 0;
+    const tb = b.created_at ? new Date(b.created_at).getTime() : 0;
+    return tb - ta || (b.id || 0) - (a.id || 0);
+  })[0];
+}
 
 async function fetchAllServicesForCitizen(citizenId) {
   const page_size = 100;
@@ -31,6 +53,9 @@ async function fetchAllServicesForCitizen(citizenId) {
  * Ficha detallada del ciudadano (misma vista que el mapa al seleccionar un marcador).
  */
 export default function CitizenFichaPanel({ citizenId, programs = [], supportTypes = [] }) {
+  const [ineDrawerOpen, setIneDrawerOpen] = useState(false);
+  const [ineSide, setIneSide] = useState('INE_FRONT');
+
   const citizenDetailQuery = useQuery({
     queryKey: ['citizen', citizenId],
     queryFn: () => citizensApi.get(citizenId),
@@ -61,6 +86,13 @@ export default function CitizenFichaPanel({ citizenId, programs = [], supportTyp
     return m;
   }, [supportTypes]);
 
+  const documents = citizenDetailQuery.data?.documents;
+  const ineFront = useMemo(() => pickLatestByType(documents, 'INE_FRONT'), [documents]);
+  const ineBack = useMemo(() => pickLatestByType(documents, 'INE_BACK'), [documents]);
+  const hasIne = Boolean(ineFront || ineBack);
+  const activeIneDoc = ineSide === 'INE_BACK' && ineBack ? ineBack : ineFront || ineBack;
+  const activeIneUrl = activeIneDoc ? documentPublicUrl(activeIneDoc.file_path) : null;
+
   if (!citizenId) return null;
 
   return (
@@ -71,7 +103,22 @@ export default function CitizenFichaPanel({ citizenId, programs = [], supportTyp
         <p className="text-sm text-red-600">No se pudo cargar el ciudadano.</p>
       ) : citizenDetailQuery.data ? (
         <div className="overflow-x-auto">
-          <h4 className="mb-2 text-sm font-semibold text-slate-700">Ciudadano</h4>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-sm font-semibold text-slate-700">Ciudadano</h4>
+            {hasIne ? (
+              <button
+                type="button"
+                className="btn-primary inline-flex items-center gap-1.5 text-sm px-3 py-1.5"
+                onClick={() => {
+                  setIneSide(ineFront ? 'INE_FRONT' : 'INE_BACK');
+                  setIneDrawerOpen(true);
+                }}
+              >
+                <IconId size={16} stroke={1.75} aria-hidden />
+                Ver INE
+              </button>
+            ) : null}
+          </div>
           <table className="min-w-full text-sm border border-slate-200 rounded-lg overflow-hidden">
             <tbody className="divide-y divide-slate-100">
               <tr className="bg-slate-50/80">
@@ -256,6 +303,83 @@ export default function CitizenFichaPanel({ citizenId, programs = [], supportTyp
           </div>
         )}
       </div>
+
+      <SlidePanel
+        nested
+        open={ineDrawerOpen}
+        title="Vista previa · INE"
+        placement="right"
+        width="max-w-2xl"
+        className="!max-h-[100dvh]"
+        onClose={() => setIneDrawerOpen(false)}
+      >
+        <div className="space-y-3">
+          {(ineFront && ineBack) ? (
+            <div className="flex flex-wrap gap-2">
+              {['INE_FRONT', 'INE_BACK'].map((side) => (
+                <button
+                  key={side}
+                  type="button"
+                  className={`rounded-md px-3 py-1.5 text-sm ring-1 transition ${
+                    ineSide === side
+                      ? 'bg-brand-600 text-white ring-brand-600'
+                      : 'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'
+                  }`}
+                  onClick={() => setIneSide(side)}
+                >
+                  {INE_LABELS[side]}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          {activeIneUrl ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-slate-600">
+                  {INE_LABELS[activeIneDoc?.doc_type] || 'Documento'}
+                  {activeIneDoc?.original_name ? (
+                    <span className="text-slate-400"> · {activeIneDoc.original_name}</span>
+                  ) : null}
+                </p>
+                <a
+                  href={activeIneUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-sm text-brand-700 hover:underline"
+                >
+                  <IconExternalLink size={16} stroke={1.75} aria-hidden />
+                  Abrir
+                </a>
+              </div>
+              {isImageDocument(activeIneDoc) ? (
+                <img
+                  src={activeIneUrl}
+                  alt={`INE ${INE_LABELS[activeIneDoc?.doc_type] || ''}`}
+                  className="w-full max-h-[75vh] object-contain bg-slate-50 rounded-md border border-slate-200"
+                />
+              ) : isPdfDocument(activeIneDoc) ? (
+                <iframe
+                  title="Vista previa INE"
+                  src={activeIneUrl}
+                  className="w-full h-[75vh] rounded-md border border-slate-200 bg-white"
+                />
+              ) : (
+                <a
+                  href={activeIneUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-sm text-brand-700 hover:underline"
+                >
+                  Descargar archivo
+                </a>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-slate-500">No se pudo resolver la URL del documento.</p>
+          )}
+        </div>
+      </SlidePanel>
     </section>
   );
 }

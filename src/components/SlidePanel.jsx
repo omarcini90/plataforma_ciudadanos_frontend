@@ -1,9 +1,13 @@
-import { useEffect } from 'react';
+import { useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { IconX } from '@tabler/icons-react';
 
 /** Por encima de Leaflet (popups ~700) y del menú móvil (z-50). */
 const PANEL_Z = 'z-[1100]';
+const NESTED_PANEL_Z = 'z-[1200]';
+
+/** Escape cierra solo el panel superior cuando hay drawers apilados. */
+const escapeStack = [];
 
 /**
  * Panel lateral sin Ant Design (compatible con iOS Safari).
@@ -17,20 +21,32 @@ export default function SlidePanel({
   placement = 'right',
   width = 'max-w-xl',
   className = '',
+  nested = false,
 }) {
+  const panelId = useId();
+
   useEffect(() => {
     if (!open) return undefined;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    const entry = { id: panelId, onClose };
+    escapeStack.push(entry);
     const onKey = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      const top = escapeStack[escapeStack.length - 1];
+      if (top?.id === panelId) {
+        e.stopPropagation();
+        onClose();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => {
       document.body.style.overflow = prev;
       window.removeEventListener('keydown', onKey);
+      const idx = escapeStack.findIndex((x) => x.id === panelId);
+      if (idx >= 0) escapeStack.splice(idx, 1);
     };
-  }, [open, onClose]);
+  }, [open, onClose, panelId]);
 
   if (!open) return null;
 
@@ -40,7 +56,7 @@ export default function SlidePanel({
       : 'right-0 border-l border-slate-200';
 
   return createPortal(
-    <div className={`fixed inset-0 ${PANEL_Z}`} role="presentation">
+    <div className={`fixed inset-0 ${nested ? NESTED_PANEL_Z : PANEL_Z}`} role="presentation">
       <button
         type="button"
         className="absolute inset-0 bg-slate-900/40 cursor-default"
